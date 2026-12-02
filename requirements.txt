@@ -1,3 +1,5 @@
-django
-gtts
-gunicorn
+fastapi
+uvicorn
+jinja2
+python-multipart
+gTTS

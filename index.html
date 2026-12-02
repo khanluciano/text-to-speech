@@ -232,11 +232,11 @@
         <h2 style="color: white; margin-top: 0;">Audio Rendering Complete</h2>
         <div class="audio-display">
             <audio controls>
-                <source src="{% url 'play_audio' audios=audios %}" type="audio/mpeg">
+                <source src="/play/{{ audios }}/" type="audio/mpeg">
                 Your browser does not support the audio element.
             </audio>
         </div>
-        <a href="{% url 'play_audio' audios=audios %}?download=1" download="{{ audios }}" class="download-btn">
+        <a href="/play/{{ audios }}/?download=1" download="{{ audios }}" class="download-btn">
             📥 DOWNLOAD AUDIO FILE
         </a>
     </div>

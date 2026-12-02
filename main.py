@@ -1,24 +1,16 @@
-import io
-import sys
 import os
-import uuid
-from django.core.wsgi import get_wsgi_application
-from django.conf import settings
-from django.core.management import execute_from_command_line
-from django.http import JsonResponse, FileResponse
-from django.shortcuts import render
-from django.urls import path
-from django.views.decorators.csrf import csrf_exempt
-from gtts import gTTS
-import threading
 import time
+import uuid
+import threading
+
+from fastapi import FastAPI, Request, Form
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.templating import Jinja2Templates
+from gtts import gTTS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-# Forces all file generation to land inside the specific /audios subdirectory
 AUDIO_DIR = os.path.join(BASE_DIR, "audios")
-
-if not os.path.exists(AUDIO_DIR):
-    os.makedirs(AUDIO_DIR)
+os.makedirs(AUDIO_DIR, exist_ok=True)
 
 SUPPORTED_LANGUAGES = {
     "en": "English",
@@ -28,82 +20,77 @@ SUPPORTED_LANGUAGES = {
     "ha": "Hausa",
 }
 
-# 1. RUNTIME CONFIGURATION INITIALIZATION
-if not settings.configured:
-    settings.configure(
-        DEBUG=os.environ.get("DEBUG", "False") == "True",
-        SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-key"),
-        ALLOWED_HOSTS=["*"],
-        ROOT_URLCONF=__name__,
-        BASE_DIR=BASE_DIR,
-        TEMPLATES=[
-            {
-                "BACKEND": "django.template.backends.django.DjangoTemplates",
-                "DIRS": [BASE_DIR],
-                "APP_DIRS": False,
-            }
-        ],
-        MIDDLEWARE=[
-            'django.middleware.common.CommonMiddleware',
-        ]
-    )
+PLAY_TTL = 5 * 60        
+DOWNLOAD_TTL = 3 * 60    
+UNPLAYED_TTL = 15 * 60   
 
-# 2. CORE BACKEND SYSTEM ENDPOINTS
-@csrf_exempt
-def convert_speech(request):
+app = FastAPI()
+templates = Jinja2Templates(directory=BASE_DIR)  
+
+
+
+
+@app.get("/")
+def home(request: Request):
+    return templates.TemplateResponse(request, "index.html", {
+        "audios": None,
+        "error": None,
+        "languages": SUPPORTED_LANGUAGES,
+    })
+
+
+@app.post("/")
+def convert_speech(
+    request: Request,
+    usertext: str = Form(""),
+    language: str = Form("", alias="language-selector"),
+):
     audios = None
     error = None
+    user_text = usertext.strip()
 
-    if request.method == "POST":
-        user_text = request.POST.get("usertext", "").strip()
-        language_choice = request.POST.get("language-selector")
+    if not user_text:
+        error = "Please enter some text."
+    elif len(user_text.split()) > 200:
+        error = "Text exceeds the maximum limit of 200 words."
+    elif language not in SUPPORTED_LANGUAGES:
+        error = "Please select a valid language."
+    else:
+        filename = f"voice_{uuid.uuid4().hex}.mp3"
+        file_path = os.path.join(AUDIO_DIR, filename)
+        try:
+            gTTS(text=user_text, lang=language, slow=False).save(file_path)
+            audios = filename
+        except Exception:
+            error = "Something went wrong generating the audio. Try again."
 
-        if not user_text:
-            error = "Please enter some text."
-        elif len(user_text.split()) > 200:
-            error = "Text exceeds the maximum limit of 200 words."
-        elif language_choice not in SUPPORTED_LANGUAGES:
-            error = "Please select a valid language."
-        else:
-            filename = f"voice_{uuid.uuid4().hex}.mp3"
-            # Target path updated to save files cleanly inside the audios subdirectory
-            file_path = os.path.join(AUDIO_DIR, filename)
-            try:
-                to_speech = gTTS(text=user_text, lang=language_choice, slow=False)
-                to_speech.save(file_path)
-                audios = filename
-            except Exception:
-                error = "Something went wrong generating the audio. Try again."
-
-    return render(request, "index.html", {
-        "audios": audios, 
-        "error": error, 
-        "languages": SUPPORTED_LANGUAGES
+    return templates.TemplateResponse(request, "index.html", {
+        "audios": audios,
+        "error": error,
+        "languages": SUPPORTED_LANGUAGES,
     })
-def play_audio(request, audios):
-    safe_filename = os.path.basename(audios)
+
+
+@app.get("/play/{audios}/")
+def play_audio(audios: str, download: str | None = None):
+    safe_filename = os.path.basename(audios)  # blocks ../ path tricks
     file_path = os.path.join(AUDIO_DIR, safe_filename)
 
     if os.path.exists(file_path):
-        ttl = DOWNLOAD_TTL if request.GET.get("download") else PLAY_TTL
-        schedule_delete(safe_filename, ttl)
-        return FileResponse(open(file_path, "rb"), content_type="audio/mpeg")
+        schedule_delete(safe_filename, DOWNLOAD_TTL if download else PLAY_TTL)
+        return FileResponse(file_path, media_type="audio/mpeg")
 
-    return JsonResponse({"error": "File not found"}, status=404)
-
+    return JSONResponse({"error": "File not found"}, status_code=404)
 
 
-PLAY_TTL = 5 * 60        # delete 5 min after first play
-DOWNLOAD_TTL = 3 * 60    # delete 3 min after download
-UNPLAYED_TTL = 15 * 60   # delete never-opened files after 15 min
-
+# ---------- Cleanup of old audio files ----------
 
 def schedule_delete(filename, ttl):
     marker = os.path.join(AUDIO_DIR, filename + ".del")
     deadline = time.time() + ttl
     try:
         with open(marker) as f:
-            deadline = min(deadline, float(f.read()))  # keep the earliest deadline
+            deadline = min(deadline, float(f.read())) 
     except (OSError, ValueError):
         pass
     with open(marker, "w") as f:
@@ -134,16 +121,3 @@ def cleanup_loop():
 
 
 threading.Thread(target=cleanup_loop, daemon=True).start()
-# 3. INTERNAL ROUTER MAPPINGS
-urlpatterns = [
-    path("", convert_speech, name="convert_speech"),
-    path("play/<str:audios>/", play_audio, name="play_audio"),
-]
-
-# 4. ENVIRONMENT RUNNER CONSOLE
-application = get_wsgi_application()
-
-if __name__ == "__main__":
-    if len(sys.argv) == 1:
-        sys.argv.extend(["runserver", "127.0.0.1:8000"])
-    execute_from_command_line(sys.argv)
