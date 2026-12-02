@@ -20,23 +20,25 @@ SUPPORTED_LANGUAGES = {
     "ha": "Hausa",
 }
 
-PLAY_TTL = 5 * 60        
-DOWNLOAD_TTL = 3 * 60    
-UNPLAYED_TTL = 15 * 60   
+PLAY_TTL = 5 * 60
+DOWNLOAD_TTL = 3 * 60
+UNPLAYED_TTL = 15 * 60
 
 app = FastAPI()
-templates = Jinja2Templates(directory=BASE_DIR)  
+templates = Jinja2Templates(directory=BASE_DIR)
 
 
-
-
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def home(request: Request):
-    return templates.TemplateResponse(request, "index.html", {
-        "audios": None,
-        "error": None,
-        "languages": SUPPORTED_LANGUAGES,
-    })
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "audios": None,
+            "error": None,
+            "languages": SUPPORTED_LANGUAGES,
+        },
+    )
 
 
 @app.post("/")
@@ -64,33 +66,40 @@ def convert_speech(
         except Exception:
             error = "Something went wrong generating the audio. Try again."
 
-    return templates.TemplateResponse(request, "index.html", {
-        "audios": audios,
-        "error": error,
-        "languages": SUPPORTED_LANGUAGES,
-    })
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "audios": audios,
+            "error": error,
+            "languages": SUPPORTED_LANGUAGES,
+        },
+    )
 
 
 @app.get("/play/{audios}/")
 def play_audio(audios: str, download: str | None = None):
-    safe_filename = os.path.basename(audios)  # blocks ../ path tricks
+    safe_filename = os.path.basename(audios)
     file_path = os.path.join(AUDIO_DIR, safe_filename)
 
     if os.path.exists(file_path):
         schedule_delete(safe_filename, DOWNLOAD_TTL if download else PLAY_TTL)
-        return FileResponse(file_path, media_type="audio/mpeg")
+        return FileResponse(
+            file_path,
+            media_type="audio/mpeg",
+            filename=safe_filename if download else None,
+        )
 
     return JSONResponse({"error": "File not found"}, status_code=404)
 
 
-# ---------- Cleanup of old audio files ----------
 
-def schedule_delete(filename, ttl):
+def schedule_delete(filename: str, ttl: int):
     marker = os.path.join(AUDIO_DIR, filename + ".del")
     deadline = time.time() + ttl
     try:
         with open(marker) as f:
-            deadline = min(deadline, float(f.read())) 
+            deadline = min(deadline, float(f.read()))
     except (OSError, ValueError):
         pass
     with open(marker, "w") as f:
