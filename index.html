@@ -88,7 +88,6 @@
             border-color: white;
             box-shadow: 0 0 15px rgba(255, 255, 255, 0.3);
         }
-        /* Custom wrapper wrapper box to create the missing dropdown arrow */
         .select-wrapper {
             position: relative;
             width: 100%;
@@ -105,7 +104,7 @@
         }
         select {
             width: 100%;
-            padding: 14px 40px 14px 16px; /* Added spacing on right for arrow icon */
+            padding: 14px 40px 14px 16px;
             border: 2px solid rgba(255, 255, 255, 0.4);
             border-radius: 12px;
             background: rgba(255, 255, 255, 0.15);
@@ -205,7 +204,7 @@
         <div class="error-msg">⚠️ {{ error }}</div>
         {% endif %}
 
-        <form method="POST" action="." class="form-container">
+        <form method="POST" action="/" class="form-container">
             <div class="input-group">
                 <label for="usertext">ENTER TEXT</label>
                 <textarea id="usertext" name="usertext" placeholder="Type or paste your text here (Max 200 words)..." required></textarea>
@@ -213,10 +212,9 @@
 
             <div class="input-group">
                 <label for="language-selector">CHOOSE TARGET LANGUAGE</label>
-                <!-- Added wrapper element to hold the arrow indicator overlay -->
                 <div class="select-wrapper">
                     <select id="language-selector" name="language-selector">
-                        {% for code, name in languages.items %}
+                        {% for code, name in languages.items() %}
                         <option value="{{ code }}">{{ name }}</option>
                         {% endfor %}
                     </select>
